@@ -27,3 +27,101 @@ Amongst the 3 the unidirectional is prohibited for its inefficiency.
     For unidirectional I use Cascade persist and Cascade Merge.
     If there are too many columns, and it is not possible to add a new column then create a new junction table using embedded ID.
 12. For issues indicated above instead of checking manually we can also use Hypersistence optimizer in our java spring-boot app.
+13. If we are either updating, deleting or inserting into a DB in bulk we should enable the settings in the application.yml file.
+14. Suppose we are deleting from a table that has too many relationships then implement the repository and make a custom impl of the same.
+15. Suppose we want to update only a single column in a table then annotate the entity with @DynamicUpdate. Drawback of this approach is it doesn't allow batch updating.
+16. Use reWriteBatchedInserts=true as a param of the DB url in the .yml file to ensure that even postgreSQL inserts all 4 at once. For different DBs use different settings.
+17. How the DBs work and how they can be optimized for better performance?
+    i) How they work:
+    First the statement that the DB receives from the backend is parsed and checked to see if the given tables and columns exist
+    Secondly they create a execution plan based on the above and the execution plan for data extraction will use optimized algos
+    ii) Better optimization:
+    In DBs like Oracle in the execution plan phase there is a cache so that frequently used statements can be re-used.
+    Other DBs like PostgreSQL do not have this.
+    In order to use the Oracle optimization in the application.yml file we should use a property to activate it.
+18. If we are using Hibernate 5 and we are using a where clause that searches for a number then we should use ParameterExpression along with hibernate.criteria.literal_handling_mode=bind in the application.yml file
+19. In hibernate 6 if we are searching using a list (SQL statement would be where abc IN (some, list) then use hibernate.query.in_clause_parameter_padding=true
+20. Suppose you want to fetch a 100 rows from a DB, then by default for
+    i) Oracle DB there are 10 round trips; fetch size is 10. For this in application file do: spring.jpa.properties.hibernate.jdbc.fetch_size=50
+    ii) SQL Server there is 1 round trip; fetch size is 128
+    iii) PostgreSQL there is 1 round trip; entire result is fetched irrespective of number of rows requested
+21. When the number of rows in the DB is too huge use Keyset pagination. For implementation use "WindowIterator". The other method is to use Blaze Persistence but we'll have to install a dependency for it to work.
+22. For sequential traversal on large datasets (infinite scroll, "Load More", Next/Previous buttons, or batch exports), Blaze keyset pagination is best—staying at ~1–2 ms at any depth and preventing duplicate or skipped rows when new records are inserted.
+    Be extremely careful with using keyset and always benchmark before using this as a direct solution to figure out the different constraints (like not null etc.) needed to successfully utilize the optimization of keyset pagination.
+23. For jumping straight to arbitrary deep pages (clicking "Page 5,000" in a page bar without visiting pages 1–4,999), deferred-join offset is actually the right choice, keeping a 1-million-row jump down to ~60 ms without needing a prior cursor.
+    Eg:- @Entity
+         @Table(name = "items")
+         public class Item {
+
+             @Id
+             private Long id;
+
+             @Column(name = "created_at", nullable = false)
+             private LocalDateTime createdAt;
+
+             private int category;
+
+             private String title;
+
+             private String payload;
+
+             @Column(name = "amount_cents")
+             private long amountCents;
+
+             public Long getId() { return id; }
+             public LocalDateTime getCreatedAt() { return createdAt; }
+             public int getCategory() { return category; }
+             public String getTitle() { return title; }
+             public String getPayload() { return payload; }
+             public long getAmountCents() { return amountCents; }
+         }
+         public interface ItemRepository extends JpaRepository<Item, Long> {
+
+             @Query(
+                 value = """
+                     SELECT t.* FROM items t
+                     JOIN (
+                         SELECT id FROM items
+                         ORDER BY created_at ASC, id ASC
+                         LIMIT :limit OFFSET :offset
+                     ) x ON x.id = t.id
+                     ORDER BY t.created_at ASC, t.id ASC
+                     """,
+                 countQuery = "SELECT count(*) FROM items",
+                 nativeQuery = true
+             )
+             Page<Item> findPageDeferred(
+                     @Param("limit") int limit,
+                     @Param("offset") long offset,
+                     Pageable pageable);
+         }
+         Lastly in the service file:-
+         Pageable pageable = PageRequest.of(page, size);
+         return itemRepository.findPageDeferred(pageable.getPageSize(), pageable.getOffset(), pageable);
+
+         Most importantly do not forget to create the correct index in the DB:- CREATE INDEX idx_items_created_at_id ON items (created_at ASC, id ASC);
+24. When there are too many pages it is best to use elastic search instead of having too many pages. Eg: Google, Stack overflow
+25. Use projections and fetch only the required columns using a DTO record.
+26. Hierarchical data representation: For example we have Reddit comments and there are so many replies. So it is a hierarchical.
+    In those cases we may need to have a self-referencing foreign key in the parent table as well as a child table to achieve the functionality.
+27. Doing operation closest to where the data lives is always the best approach. In backend applications it implies doing the operations in SQL.
+28. Fetching Nested One-to-Many Hierarchies in 1 Query (Blaze-Persistence MULTISET)
+    The Scenario
+        Hierarchy: posts (50 rows) → comments → votes
+        Goal: Fetch the entire object graph in 1 SQL query returning 50 rows
+    The Problem (Two Naive Traps)
+        Lazy Loading → N+1 Query Problem: 1 query for 50 posts + 50 queries for comments + 500 queries for votes = hundreds of database round-trips
+        Eager LEFT JOIN → Cartesian Product (Row Explosion): Joining multiple 1-to-many tables multiplies rows (50 posts × 10 comments × 5 votes = 2,500 rows), duplicating post and comment text across the network. In Hibernate, joining multiple List collections also throws MultipleBagFetchException
+    The Solution: FetchStrategy.MULTISET
+        Instead of flat JOINs, Blaze-Persistence uses correlated subqueries with native database JSON functions (e.g., PostgreSQL json_agg + json_build_object)
+        Inside-out packing:
+            Each comment's votes are serialized into a JSON array
+            Each post's comments (containing those nested votes) are serialized into a single stringified JSON column (comments_json)
+        Result: The database returns exactly 50 rows (1 per post). Blaze-Persistence parses the JSON strings straight into Java Entity View DTOs (PostView → List<CommentView> → List<VoteView>)
+    Where the CTE Fits In
+        With pagination / heavy root filtering: Blaze-Persistence adds a CTE (WITH ...) to filter and LIMIT the posts table first, ensuring JSON aggregation only runs for the exact posts you need
+    Key Trade-off
+        Extra CPU on the DB to serialize JSON and on the JVM to deserialize it; risky if a single post has thousands of unpaginated comments
+29. Always use FetchType.LAZY whenever we do joining in tables. In case we ever get a LazyInitialization exception then use native queries along with the required joins.
+30. spring.jpa.open-in-view=false - This ensures the built-in Spring boot setting for LazyInitialization exception is not implemented as it is an antipattern.
+31. Queries that are passed have to be parsed each time. To avoid that we have a query cache. After running the application for a few days enable Hibernate statistics and check if the default value is right or wrong after that modify the value of the cache to suit the app you are running.
