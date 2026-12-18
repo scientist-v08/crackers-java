@@ -186,7 +186,7 @@ public class BillService {
             table.setWidths(new float[]{15, 58, 23, 18, 28, 23, 25});
             table.setTotalWidth(190 * MM_TO_PT);
             table.setLockedWidth(true);
-            table.setHorizontalAlignment(Element.ALIGN_LEFT);
+            table.setHorizontalAlignment(Element.ALIGN_CENTER);
             table.setSplitRows(false);
 
             // Headers
@@ -205,31 +205,34 @@ public class BillService {
                 table.addCell(cell);
             }
 
+            // Configure default alignment for all row cells
+            table.getDefaultCell().setHorizontalAlignment(Element.ALIGN_CENTER);
+            table.getDefaultCell().setVerticalAlignment(Element.ALIGN_MIDDLE);
+
             // Rows
             int i =0;
             for (BillItemsRequest item : bill.billItems()) {
                 // SlNo
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.slNo()) + ".", normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.slNo()) + ".", normalFont)));
 
                 // Item
-                table.addCell(new PdfPCell(new Phrase(item.item(), normalFont)));
+                table.addCell(new Phrase(new Phrase(item.item(), normalFont)));
 
                 // MRP/Net
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.mrpOrNet()), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.mrpOrNet()), normalFont)));
 
                 // Quantity
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.quantity()), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.quantity()), normalFont)));
 
                 // SubTotal without discount = MRP * Qty
                 double subNoDisc = Math.round(item.mrpOrNet() * item.quantity() * 100.0) / 100.0;
-                table.addCell(new PdfPCell(new Phrase(String.format("%.2f", subNoDisc), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.format("%.2f", subNoDisc), normalFont)));
 
                 // Discount
-                table.addCell(new PdfPCell(new Phrase(item.discount() != null ? item.discount() : "", normalFont)));
-
+                table.addCell(new Phrase(new Phrase(item.discount() != null ? item.discount() : "", normalFont)));
 
                 // SubTotal
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(calc.subtotals().get(i)), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(calc.subtotals().get(i)), normalFont)));
                 i++;
             }
 

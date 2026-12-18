@@ -43,6 +43,7 @@ public class InventoryService {
         ));
     }
 
+    @Transactional(readOnly = true)
     public InventoryListResponse getInventory(int pageNumber, int pageSize, String title, String stateValue) {
         InventoryState state = (stateValue == null || stateValue.isBlank())
                 ? null : InventoryState.fromApiValue(stateValue);
