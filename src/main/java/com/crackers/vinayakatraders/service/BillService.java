@@ -8,6 +8,7 @@ import com.crackers.vinayakatraders.entity.Billing;
 import com.crackers.vinayakatraders.entity.Purchase;
 import com.crackers.vinayakatraders.repository.BillingRepository;
 import com.crackers.vinayakatraders.repository.PurchaseRepository;
+import com.crackers.vinayakatraders.utils.BillUtils;
 import com.lowagie.text.*;
 import com.lowagie.text.Font;
 import com.lowagie.text.Image;
@@ -36,6 +37,7 @@ public class BillService {
 
     private final BillingRepository billingRepository;
     private final PurchaseRepository purchaseRepository;
+    private final BillUtils billUtils;
 
     @Transactional(rollbackFor = Exception.class)
     public PreviewBillResponse generateBill(PreviewBillRequest request) {
@@ -55,13 +57,13 @@ public class BillService {
         }
 
         // Calculate grand total from items
-        double discountMultiplier = this.parseDiscount(req.discount());
+        double discountMultiplier = this.billUtils.parseDiscount(req.discount());
         double grandTotal = 0;
         ArrayList<Double> values = new ArrayList<>();
         for (BillItemsRequest item: req.billItems()) {
             double mrp = item.mrpOrNet();
             double quantity = item.quantity();
-            double subtotal = this.calculateSubTotal(item.item(), mrp, quantity, discountMultiplier);
+            double subtotal = this.billUtils.calculateSubTotal(item.item(), mrp, quantity, discountMultiplier);
             values.add(subtotal);
             grandTotal += subtotal;
         }
@@ -83,11 +85,11 @@ public class BillService {
     }
 
     private Long saveToDb(PreviewBillRequest bill, SubTotalGrandTotal calc) {
-        Integer finalAmt = 0;
+        int finalAmt = 0;
         if (bill.finalizedAmt() != null && bill.finalizedAmt() > 0) {
             finalAmt = bill.finalizedAmt();
         } else {
-            finalAmt = bill.grandTotal();
+            finalAmt = (int) Math.round(calc.grandTotal());
         }
         Billing billing = Billing.builder()
                 .user(bill.user())
@@ -257,45 +259,6 @@ public class BillService {
         } catch (Exception e) {
             throw new RuntimeException("Failed to generate PDF", e);
         }
-    }
-
-    private double parseDiscount(String discount) {
-
-        String value = discount.trim();
-
-        if (value.endsWith("%")) {
-            value = value.substring(0, value.length() - 1).trim();
-        }
-
-        double parsed;
-
-        try {
-            parsed = Double.parseDouble(value);
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("Invalid discount: " + discount, ex);
-        }
-
-        if (!Double.isFinite(parsed)) {
-            throw new IllegalArgumentException("Invalid discount: " + discount);
-        }
-
-        return parsed >= 1
-                ? 1 - (parsed / 100.0)
-                : parsed;
-    }
-
-    private double calculateSubTotal(
-            String item,
-            double mrpOrNet,
-            double quantity,
-            double discountMultiplier
-    ) {
-
-        double subtotal = item.startsWith("Other")
-                ? mrpOrNet * quantity
-                : mrpOrNet * quantity * discountMultiplier;
-
-        return Math.round(subtotal * 100.0) / 100.0;
     }
 
 }
