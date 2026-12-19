@@ -1,8 +1,6 @@
 package com.crackers.vinayakatraders.controller;
 
-import com.crackers.vinayakatraders.dto.PriceListResponse;
 import com.crackers.vinayakatraders.dto.ProductsList;
-import com.crackers.vinayakatraders.entity.PriceList;
 import com.crackers.vinayakatraders.service.PriceListService;
 import lombok.AllArgsConstructor;
 import org.springframework.http.ResponseEntity;

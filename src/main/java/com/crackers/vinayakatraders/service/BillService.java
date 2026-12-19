@@ -8,6 +8,7 @@ import com.crackers.vinayakatraders.entity.Billing;
 import com.crackers.vinayakatraders.entity.Purchase;
 import com.crackers.vinayakatraders.repository.BillingRepository;
 import com.crackers.vinayakatraders.repository.PurchaseRepository;
+import com.crackers.vinayakatraders.utils.BillUtils;
 import com.lowagie.text.*;
 import com.lowagie.text.Font;
 import com.lowagie.text.Image;
@@ -36,6 +37,7 @@ public class BillService {
 
     private final BillingRepository billingRepository;
     private final PurchaseRepository purchaseRepository;
+    private final BillUtils billUtils;
 
     @Transactional(rollbackFor = Exception.class)
     public PreviewBillResponse generateBill(PreviewBillRequest request) {
@@ -55,13 +57,13 @@ public class BillService {
         }
 
         // Calculate grand total from items
-        double discountMultiplier = this.parseDiscount(req.discount());
+        double discountMultiplier = this.billUtils.parseDiscount(req.discount());
         double grandTotal = 0;
         ArrayList<Double> values = new ArrayList<>();
         for (BillItemsRequest item: req.billItems()) {
             double mrp = item.mrpOrNet();
             double quantity = item.quantity();
-            double subtotal = this.calculateSubTotal(item.item(), mrp, quantity, discountMultiplier);
+            double subtotal = this.billUtils.calculateSubTotal(item.item(), mrp, quantity, discountMultiplier);
             values.add(subtotal);
             grandTotal += subtotal;
         }
@@ -83,11 +85,11 @@ public class BillService {
     }
 
     private Long saveToDb(PreviewBillRequest bill, SubTotalGrandTotal calc) {
-        Integer finalAmt = 0;
+        int finalAmt = 0;
         if (bill.finalizedAmt() != null && bill.finalizedAmt() > 0) {
             finalAmt = bill.finalizedAmt();
         } else {
-            finalAmt = bill.grandTotal();
+            finalAmt = (int) Math.round(calc.grandTotal());
         }
         Billing billing = Billing.builder()
                 .user(bill.user())
@@ -186,7 +188,7 @@ public class BillService {
             table.setWidths(new float[]{15, 58, 23, 18, 28, 23, 25});
             table.setTotalWidth(190 * MM_TO_PT);
             table.setLockedWidth(true);
-            table.setHorizontalAlignment(Element.ALIGN_LEFT);
+            table.setHorizontalAlignment(Element.ALIGN_CENTER);
             table.setSplitRows(false);
 
             // Headers
@@ -205,31 +207,34 @@ public class BillService {
                 table.addCell(cell);
             }
 
+            // Configure default alignment for all row cells
+            table.getDefaultCell().setHorizontalAlignment(Element.ALIGN_CENTER);
+            table.getDefaultCell().setVerticalAlignment(Element.ALIGN_MIDDLE);
+
             // Rows
             int i =0;
             for (BillItemsRequest item : bill.billItems()) {
                 // SlNo
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.slNo()) + ".", normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.slNo()) + ".", normalFont)));
 
                 // Item
-                table.addCell(new PdfPCell(new Phrase(item.item(), normalFont)));
+                table.addCell(new Phrase(new Phrase(item.item(), normalFont)));
 
                 // MRP/Net
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.mrpOrNet()), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.mrpOrNet()), normalFont)));
 
                 // Quantity
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(item.quantity()), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(item.quantity()), normalFont)));
 
                 // SubTotal without discount = MRP * Qty
                 double subNoDisc = Math.round(item.mrpOrNet() * item.quantity() * 100.0) / 100.0;
-                table.addCell(new PdfPCell(new Phrase(String.format("%.2f", subNoDisc), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.format("%.2f", subNoDisc), normalFont)));
 
                 // Discount
-                table.addCell(new PdfPCell(new Phrase(item.discount() != null ? item.discount() : "", normalFont)));
-
+                table.addCell(new Phrase(new Phrase(item.discount() != null ? item.discount() : "", normalFont)));
 
                 // SubTotal
-                table.addCell(new PdfPCell(new Phrase(String.valueOf(calc.subtotals().get(i)), normalFont)));
+                table.addCell(new Phrase(new Phrase(String.valueOf(calc.subtotals().get(i)), normalFont)));
                 i++;
             }
 
@@ -254,45 +259,6 @@ public class BillService {
         } catch (Exception e) {
             throw new RuntimeException("Failed to generate PDF", e);
         }
-    }
-
-    private double parseDiscount(String discount) {
-
-        String value = discount.trim();
-
-        if (value.endsWith("%")) {
-            value = value.substring(0, value.length() - 1).trim();
-        }
-
-        double parsed;
-
-        try {
-            parsed = Double.parseDouble(value);
-        } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("Invalid discount: " + discount, ex);
-        }
-
-        if (!Double.isFinite(parsed)) {
-            throw new IllegalArgumentException("Invalid discount: " + discount);
-        }
-
-        return parsed >= 1
-                ? 1 - (parsed / 100.0)
-                : parsed;
-    }
-
-    private double calculateSubTotal(
-            String item,
-            double mrpOrNet,
-            double quantity,
-            double discountMultiplier
-    ) {
-
-        double subtotal = item.startsWith("Other")
-                ? mrpOrNet * quantity
-                : mrpOrNet * quantity * discountMultiplier;
-
-        return Math.round(subtotal * 100.0) / 100.0;
     }
 
 }
